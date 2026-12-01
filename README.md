@@ -30,18 +30,23 @@ card-collector/
 ├── backend/                # Express API (TypeScript, tsx)
 │   ├── data/db.example.json # пример базы для первого запуска
 │   ├── data/db.json        # хранилище данных (создаётся локально, не в репозитории)
-│   └── src/
-│       ├── server.ts       # точка входа, /api/*
-│       ├── db.ts           # чтение/запись JSON-базы
-│       ├── types.ts        # Card, Collection, Character, CardSet
-│       └── routes/         # cards.ts, collections.ts, characters.ts, sets.ts
+│   ├── src/
+│   │   ├── app.ts          # Express-приложение: middleware и маршруты
+│   │   ├── server.ts       # запуск HTTP-сервера
+│   │   ├── db.ts           # чтение/запись JSON-базы
+│   │   ├── types.ts        # Card, Collection, Character, CardSet
+│   │   └── routes/         # cards.ts, collections.ts, characters.ts, sets.ts
+│   ├── tests/              # интеграционные тесты API (Vitest + Supertest)
+│   └── vitest.config.ts    # конфигурация backend-тестов
 ├── frontend/               # Next.js 16 (FSD-слои)
 │   ├── app/                # роутинг
 │   ├── widgets/            # шапка, подвал
 │   ├── features/           # add-card, create-collection, create-set, create-character, rename-entity, card-set (формы в попапах)
 │   ├── entities/           # card, collection, character, set
-│   └── shared/             # ui, lib, config
-├── package.json            # корневые скрипты (concurrently)
+│   ├── shared/             # ui, lib, config
+│   ├── test/               # компонентные тесты (Vitest + React Testing Library)
+│   └── vitest.config.mts   # конфигурация frontend-тестов (jsdom)
+├── package.json            # корневые скрипты (concurrently, тесты)
 └── ARCHITECTURE.md         # описание архитектуры
 ```
 
@@ -57,6 +62,21 @@ npm run dev                 # backend: http://localhost:4000, frontend: http://l
 Откройте http://localhost:3000. Фронтенд ходит в API через прокси `/api/*` (см. `frontend/next.config.ts`).
 
 Продакшен-сборка: `npm run build`, запуск: `npm start`.
+
+## Тестирование
+
+Тесты построены на **Vitest**:
+
+- backend — интеграционные HTTP-тесты карточного API через **Supertest** (CRUD, валидация, рейтинг, изображения, коллекции, персонажи и сеты);
+- frontend — компонентные и страничные тесты через **React Testing Library** и **jsdom**: карточки и их превью, коллекции, сеты, персонажи, фильтры, формы, пикеры, диалоги, общие компоненты, состояния загрузки/ошибки/404 и fallback изображений.
+
+```bash
+npm test              # все тесты: backend + frontend
+npm run test:backend  # только API карточек
+npm run test:frontend # только компоненты
+```
+
+Тесты бэкенда используют временную JSON-базу через `DB_PATH`, создают её в системной temp-директории и удаляют после прогона. Реальный `backend/data/db.json` не изменяется.
 
 ## Оформление
 

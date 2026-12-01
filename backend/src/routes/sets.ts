@@ -43,7 +43,8 @@ setsRouter.post("/", async (req, res) => {
 
   if (existing) {
     // Сет с таким названием уже есть — возвращаем его, повтор не создаём.
-    res.status(200).json({ ...existing, cardsCount: 0 });
+    const cardsCount = db.cards.filter((card) => card.setId === existing.id).length;
+    res.status(200).json({ ...existing, cardsCount });
     return;
   }
 

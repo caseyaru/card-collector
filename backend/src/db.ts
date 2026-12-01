@@ -4,7 +4,9 @@ import path from "node:path";
 import type { Database } from "./types.js";
 
 /** Путь к файлу хранилища. Переопределяется переменной окружения DB_PATH. */
-const DB_PATH = process.env.DB_PATH ?? path.join(process.cwd(), "data", "db.json");
+function getDbPath(): string {
+  return process.env.DB_PATH ?? path.join(process.cwd(), "data", "db.json");
+}
 
 function emptyDb(): Database {
   return { collections: [], characters: [], sets: [], cards: [] };
@@ -13,7 +15,7 @@ function emptyDb(): Database {
 /** Читает базу из JSON-файла. Отсутствующий файл трактуется как пустая база. */
 export async function readDb(): Promise<Database> {
   try {
-    const raw = await readFile(DB_PATH, "utf8");
+    const raw = await readFile(getDbPath(), "utf8");
     const parsed = JSON.parse(raw) as Partial<Database>;
     return {
       collections: parsed.collections ?? [],
@@ -37,8 +39,9 @@ export async function readDb(): Promise<Database> {
 
 /** Записывает базу в JSON-файл (атомарно через временный файл не требуется — данные небольшие). */
 export async function writeDb(db: Database): Promise<void> {
-  await mkdir(path.dirname(DB_PATH), { recursive: true });
-  await writeFile(DB_PATH, `${JSON.stringify(db, null, 2)}\n`, "utf8");
+  const dbPath = getDbPath();
+  await mkdir(path.dirname(dbPath), { recursive: true });
+  await writeFile(dbPath, `${JSON.stringify(db, null, 2)}\n`, "utf8");
 }
 
 /** Генерирует короткий уникальный идентификатор с префиксом. */
