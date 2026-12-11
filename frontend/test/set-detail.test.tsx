@@ -116,7 +116,7 @@ describe("SetDetailPage", () => {
     expect(screen.getByText("Найдено: 0 карточек")).toBeDefined();
   });
 
-  it("renames the set and replaces the route", async () => {
+  it("renames the set inline and replaces the route", async () => {
     fetchJsonMock.mockImplementation((input, init) => {
       const url = String(input);
       if (url === setUrl) return Promise.resolve(cardSet as never);
@@ -130,8 +130,8 @@ describe("SetDetailPage", () => {
     render(<SetDetailPage />);
     await screen.findByRole("heading", { name: "Пламя" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Переименовать" }));
-    const input = await screen.findByRole("textbox", { name: /Название сета/ });
+    fireEvent.click(screen.getByRole("button", { name: "Редактировать" }));
+    const input = await screen.findByRole("textbox", { name: "Название сета" });
     fireEvent.change(input, { target: { value: "Огонь" } });
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
@@ -147,6 +147,43 @@ describe("SetDetailPage", () => {
       ),
     );
     expect(screen.getByRole("heading", { name: "Огонь" })).toBeDefined();
+  });
+
+  it("removes a card from the set in edit mode", async () => {
+    fetchJsonMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === setUrl) return Promise.resolve(cardSet as never);
+      if (url === "/api/characters") return Promise.resolve(characters as never);
+      if (
+        url === `/api/cards/${encodeURIComponent("Карточка один")}` &&
+        init?.method === "PUT"
+      ) {
+        return Promise.resolve({ ...cardSet.cards[0], setId: undefined } as never);
+      }
+      return Promise.reject(new Error(`Неожиданный запрос: ${url}`));
+    });
+
+    render(<SetDetailPage />);
+    await screen.findByRole("link", { name: /Карточка один/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "Редактировать" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Убрать «Карточка один» из сета" }),
+    );
+
+    await waitFor(() =>
+      expect(fetchJsonMock).toHaveBeenCalledWith(
+        `/api/cards/${encodeURIComponent("Карточка один")}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ setId: "" }),
+        },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: /Карточка один/ })).toBeNull(),
+    );
+    expect(screen.getByRole("link", { name: /Карточка два/ })).toBeDefined();
   });
 
   it("deletes the set and navigates to the list", async () => {

@@ -131,7 +131,7 @@ describe("CollectionDetailPage", () => {
     ).toBeDefined();
   });
 
-  it("renames the collection and replaces the route", async () => {
+  it("renames the collection inline and replaces the route", async () => {
     fetchJsonMock.mockImplementation((input, init) => {
       const url = String(input);
       if (url === collectionUrl) return Promise.resolve(collection as never);
@@ -146,9 +146,9 @@ describe("CollectionDetailPage", () => {
     render(<CollectionDetailPage />);
     await screen.findByRole("heading", { name: "Базовые" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Переименовать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Редактировать" }));
     const input = await screen.findByRole("textbox", {
-      name: /Название коллекции/,
+      name: "Название коллекции",
     });
     fireEvent.change(input, { target: { value: "Основные" } });
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
@@ -165,6 +165,44 @@ describe("CollectionDetailPage", () => {
       ),
     );
     expect(screen.getByRole("heading", { name: "Основные" })).toBeDefined();
+  });
+
+  it("removes a card from the collection in edit mode", async () => {
+    fetchJsonMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === collectionUrl) return Promise.resolve(collection as never);
+      if (url === "/api/characters") return Promise.resolve(characters as never);
+      if (url === "/api/sets") return Promise.resolve(sets as never);
+      if (
+        url === `/api/cards/${encodeURIComponent("Карточка один")}` &&
+        init?.method === "PUT"
+      ) {
+        return Promise.resolve({ ...collection.cards[0], collectionIds: [] } as never);
+      }
+      return Promise.reject(new Error(`Неожиданный запрос: ${url}`));
+    });
+
+    render(<CollectionDetailPage />);
+    await screen.findByRole("link", { name: /Карточка один/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "Редактировать" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Убрать «Карточка один» из коллекции" }),
+    );
+
+    await waitFor(() =>
+      expect(fetchJsonMock).toHaveBeenCalledWith(
+        `/api/cards/${encodeURIComponent("Карточка один")}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ collectionIds: [] }),
+        },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: /Карточка один/ })).toBeNull(),
+    );
+    expect(screen.getByRole("link", { name: /Карточка два/ })).toBeDefined();
   });
 
   it("deletes the collection and navigates to the list", async () => {

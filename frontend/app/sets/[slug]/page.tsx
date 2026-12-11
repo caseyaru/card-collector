@@ -7,7 +7,6 @@ import { CardTile, type Card } from "@/entities/card";
 import type { Character } from "@/entities/character";
 import type { CardSet, CardSetWithCards } from "@/entities/set";
 import { CharacterFilter } from "@/features/filter-cards-by-character";
-import { RenameDialog } from "@/features/rename-entity";
 import { fetchJson } from "@/shared/lib/fetcher";
 import { pluralizeCards } from "@/shared/lib/pluralize";
 import { Button, Container, PageHeader } from "@/shared/ui";
@@ -25,6 +24,10 @@ export default function SetDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [removingCardId, setRemovingCardId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,15 +65,42 @@ export default function SetDetailPage() {
       .map((id) => characters.find((character) => character.id === id)?.name)
       .filter((name): name is string => Boolean(name));
 
-  async function handleRename(name: string) {
+  function startEdit() {
+    if (!cardSet) return;
+    setNameDraft(cardSet.name);
+    setEditing(true);
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setNameDraft(cardSet?.name ?? "");
+  }
+
+  async function handleRename() {
     if (!cardSet) return;
 
-    const updated = await fetchJson<CardSet>(`/api/sets/${cardSet.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ name }),
-    });
-    setCardSet({ ...cardSet, name: updated.name });
-    router.replace(`/sets/${encodeURIComponent(updated.name)}`);
+    const nextName = nameDraft.trim();
+    if (!nextName) {
+      setError("Название сета не может быть пустым");
+      return;
+    }
+
+    setSavingName(true);
+    setError(null);
+    try {
+      const updated = await fetchJson<CardSet>(`/api/sets/${cardSet.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: nextName }),
+      });
+      setCardSet({ ...cardSet, name: updated.name });
+      setEditing(false);
+      router.replace(`/sets/${encodeURIComponent(updated.name)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось переименовать сет");
+    } finally {
+      setSavingName(false);
+    }
   }
 
   async function handleDelete() {
@@ -86,6 +116,29 @@ export default function SetDetailPage() {
       setError(err instanceof Error ? err.message : "Не удалось удалить сет");
       setDeleting(false);
       setConfirmingDelete(false);
+    }
+  }
+
+  async function removeCardFromSet(card: Card) {
+    if (!cardSet) return;
+
+    setRemovingCardId(card.id);
+    setError(null);
+    try {
+      await fetchJson<Card>(`/api/cards/${encodeURIComponent(card.name)}`, {
+        method: "PUT",
+        body: JSON.stringify({ setId: "" }),
+      });
+      setCardSet({
+        ...cardSet,
+        cards: cardSet.cards.filter((item) => item.id !== card.id),
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось убрать карточку из сета",
+      );
+    } finally {
+      setRemovingCardId(null);
     }
   }
 
@@ -105,7 +158,28 @@ export default function SetDetailPage() {
   return (
     <Container className="flex flex-1 flex-col gap-8 py-10">
       <PageHeader
-        title={cardSet ? cardSet.name : "Сет"}
+        title={
+          editing && cardSet ? (
+            <input
+              aria-label="Название сета"
+              value={nameDraft}
+              onChange={(event) => setNameDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void handleRename();
+                }
+                if (event.key === "Escape") cancelEdit();
+              }}
+              className="w-full max-w-2xl rounded-xl border border-line-strong bg-white px-3 py-2 text-2xl font-semibold tracking-tight outline-none transition-colors focus:border-brand-pink focus:ring-2 focus:ring-brand-pink/15 sm:text-3xl"
+              autoFocus
+            />
+          ) : cardSet ? (
+            cardSet.name
+          ) : (
+            "Сет"
+          )
+        }
         description={
           cardSet
             ? `В этом сете: ${pluralizeCards(cardSet.cards.length)}`
@@ -132,6 +206,24 @@ export default function SetDetailPage() {
                   Отмена
                 </Button>
               </>
+            ) : editing ? (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => void handleRename()}
+                  disabled={savingName || !nameDraft.trim()}
+                >
+                  {savingName ? "Сохраняем…" : "Сохранить"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={cancelEdit}
+                  disabled={savingName}
+                >
+                  Отмена
+                </Button>
+              </>
             ) : (
               <>
                 <Link
@@ -140,14 +232,9 @@ export default function SetDetailPage() {
                 >
                   ← Все сеты
                 </Link>
-                <RenameDialog
-                  title="Переименовать сет"
-                  label="Название сета"
-                  placeholder="Например: Пламя и лёд"
-                  currentName={cardSet.name}
-                  hint="Название станет адресом: /sets/Название"
-                  onRename={handleRename}
-                />
+                <Button variant="secondary" size="sm" onClick={startEdit}>
+                  Редактировать
+                </Button>
                 <Button
                   variant="danger"
                   size="sm"
@@ -227,8 +314,20 @@ export default function SetDetailPage() {
       {visibleCards !== null && visibleCards.length > 0 ? (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {visibleCards.map((card) => (
-            <li key={card.id}>
+            <li key={card.id} className="relative">
               <CardTile card={card} characterBadges={characterNames(card)} />
+              {editing ? (
+                <button
+                  type="button"
+                  aria-label={`Убрать «${card.name}» из сета`}
+                  title="Убрать из сета"
+                  disabled={removingCardId === card.id}
+                  onClick={() => void removeCardFromSet(card)}
+                  className="absolute right-2 top-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-red-200 bg-white/95 text-sm text-red-600 shadow-sm transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {removingCardId === card.id ? "…" : "×"}
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
